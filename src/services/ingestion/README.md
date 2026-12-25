@@ -15,8 +15,9 @@ uploaded PDF
 ```
 
 Public company/engineering blogs can be ingested through
-`IngestionService.ingest_web_urls(...)`. The fetcher accepts public HTTP(S)
-HTML pages only, strips navigation/scripts, and does not execute JavaScript.
+`IngestionService.ingest_web_urls(...)`. The fetcher accepts globally routable
+HTTP(S) HTML pages only, pins the connection to the validated IP address, and
+rejects redirects. It strips navigation/scripts and does not execute JavaScript.
 For JavaScript-rendered pages, save the article as a PDF and use the normal
 upload flow.
 
