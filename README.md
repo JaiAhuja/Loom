@@ -88,14 +88,15 @@ models. RAG can be enabled after the initial chat setup if needed.
 
 ### 4. Configure the environment
 
-Create `.env` in the project root to override defaults:
+Copy the checked-in template, then fill in any credentials or values you need.
+The resulting `.env` stays ignored by Git:
 
-```dotenv
-OLLAMA_MODEL=granite4:tiny-h
-OLLAMA_EMBEDDING_MODEL=qwen3-embedding:4b
+```bash
+cp .env.example .env
 ```
 
-See [Configuration](#configuration) for all supported settings.
+For example, set `LANGSMITH_API_KEY` and `LANGSMITH_TRACING=true` to enable
+LangSmith tracing. See [Configuration](#configuration) for all supported settings.
 
 ### 5. Start Neo4j (optional)
 
