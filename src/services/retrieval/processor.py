@@ -274,3 +274,86 @@ class DocumentProcessor:
             "domain": domain,
             "profile": profile,
         }
+
+    def process_web_article(
+        self, article, model: str = None, extra_metadata: dict = None, on_step=None
+    ) -> dict:
+        """Chunk a fetched company/blog article without requiring a PDF converter."""
+        if not isinstance(extra_metadata, dict) or not extra_metadata.get("document_id"):
+            raise ValueError("extra_metadata.document_id is required for canonical document identity")
+        document_id = validate_document_id(extra_metadata["document_id"])
+        if on_step:
+            on_step(f"Reading web article ({article.publisher})...")
+        markdown_text = f"# {article.title}\n\nSource: {article.url}\n\n{article.text}"
+        profile: PaperProfile | None = None
+        if model:
+            if on_step:
+                on_step(f"Extracting document profile with LLM ({model})...")
+            profile = extract_paper_profile(
+                get_llm(model=model, temperature=0.1, require_json=True), markdown_text, article.url
+            )
+        title = (profile.title if profile and profile.title.strip() else article.title) or article.publisher
+        domain = profile.domain if profile else "Other"
+
+        paragraphs = [p.strip() for p in article.text.split("\n\n") if p.strip()]
+        pieces: list[str] = []
+        current = ""
+        for paragraph in paragraphs:
+            if current and len(current) + len(paragraph) + 2 > 5000:
+                pieces.append(current)
+                current = ""
+            while len(paragraph) > 5000:
+                pieces.append(paragraph[:5000])
+                paragraph = paragraph[5000:]
+            current = f"{current}\n\n{paragraph}".strip()
+        if current:
+            pieces.append(current)
+        base = {
+            "document_id": document_id,
+            "paper": title,
+            "domain": domain,
+            "source": article.url,
+            "file_path": article.url,
+            "source_type": "web_article",
+            "publisher": article.publisher,
+            "total_chunks": len(pieces),
+        }
+        chunks = [
+            Document(
+                page_content=text,
+                metadata={
+                    **base,
+                    "paper_chunk": f"chunk_{i + 1:03d}",
+                    "chunk_type": "content",
+                    "chunk_index": i,
+                    "page_numbers": "",
+                    "section": "",
+                },
+            )
+            for i, text in enumerate(pieces)
+        ]
+        if profile and profile.summary:
+            chunks.insert(
+                0,
+                Document(
+                    page_content=profile.summary,
+                    metadata={
+                        **base,
+                        "paper_chunk": "summary",
+                        "chunk_type": "summary",
+                        "chunk_index": -1,
+                        "page_numbers": "",
+                        "section": "",
+                    },
+                ),
+            )
+        for chunk in chunks:
+            chunk.metadata.update(extra_metadata)
+            chunk.metadata["chunk_id"] = self.generate_chunk_id(document_id, chunk.metadata["paper_chunk"])
+        return {
+            "chunks": chunks,
+            "markdown": markdown_text,
+            "paper_title": title,
+            "domain": domain,
+            "profile": profile,
+        }
