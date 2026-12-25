@@ -15,8 +15,10 @@ from src.services.ingestion.identity import (
     DocumentIdentity,
     compute_file_hash,
     generate_ingest_id,
+    hash_bytes,
     make_document_id,
 )
+from src.services.ingestion.web import fetch_web_article
 
 if TYPE_CHECKING:
     from src.services.knowledge_graph.connection import Neo4jConnection
@@ -287,6 +289,68 @@ class IngestionService:
         if on_progress:
             on_progress(total_steps, total_steps, "Done!")
 
+        return result
+
+    def ingest_web_urls(
+        self,
+        urls: list[str],
+        collection_name: str = "default",
+        model: str | None = None,
+        on_progress: ProgressCallback | None = None,
+    ) -> IngestionResult:
+        """Fetch and index public HTML articles, such as engineering blog posts."""
+        ingest_id = generate_ingest_id()
+        result = IngestionResult(ingest_id=ingest_id)
+        total = max(1, len(urls) * _SUB_STEPS)
+        for index, url in enumerate(urls):
+            fr = FileResult(file_name=url)
+            try:
+                if on_progress:
+                    on_progress(index * _SUB_STEPS, total, f"[{index + 1}/{len(urls)}] Fetching {url}...")
+                article = fetch_web_article(url)
+                slug = f"{article.publisher}-{article.title or 'article'}"[:200]
+
+                identity = DocumentIdentity(
+                    make_document_id(slug), hash_bytes(article.text.encode()), ingest_id, article.url
+                )
+                fr.identity = identity
+                if self.store.is_document_indexed(collection_name, identity.document_id, strict=True):
+                    fr.success = fr.skipped = True
+                    meta = self.store.get_paper(collection_name, identity.document_id, strict=True) or {}
+                    fr.paper_title, fr.content_chunks = (
+                        meta.get("title", identity.document_id),
+                        meta.get("chunk_count", 0),
+                    )
+                else:
+                    raw = self.processor.process_web_article(
+                        article,
+                        model=model,
+                        extra_metadata={
+                            "document_id": identity.document_id,
+                            "source_md5": identity.source_md5,
+                            "ingest_id": ingest_id,
+                        },
+                        on_step=lambda msg: on_progress(index * _SUB_STEPS + 1, total, msg)
+                        if on_progress
+                        else None,
+                    )
+                    self.store.add_documents(raw["chunks"], collection_name=collection_name)
+                    fr.success, fr.paper_title = True, raw["paper_title"]
+                    fr.content_chunks = sum(c.metadata.get("chunk_type") == "content" for c in raw["chunks"])
+                    fr.has_summary = any(c.metadata.get("chunk_type") == "summary" for c in raw["chunks"])
+                    if self._kg_writer is not None and raw.get("profile") is not None:
+                        try:
+                            self._kg_writer.write_paper_profile(raw["profile"], identity.document_id)
+                            fr.kg_indexed = True
+                            self._link_cross_edges(raw["profile"], identity.document_id, model)
+                        except Exception as kg_exc:
+                            logger.warning("KG indexing failed for web article %s: %s", url, kg_exc)
+            except Exception as exc:
+                logger.error("Web ingestion failed for %s: %s", url, exc)
+                fr.error = str(exc)
+            result.file_results.append(fr)
+        if on_progress:
+            on_progress(total, total, "Done!")
         return result
 
     def _process_and_index(

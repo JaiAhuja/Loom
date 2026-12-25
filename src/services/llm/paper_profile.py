@@ -189,8 +189,8 @@ _PROMPT_TEMPLATE = ChatPromptTemplate.from_messages(
         (
             "system",
             """### ROLE
-You are a Senior Research Analyst. Your goal is to deconstruct academic papers into
-high-fidelity knowledge graphs.
+You are a Senior Research Analyst. Your goal is to deconstruct technical documents
+(academic papers, engineering blogs, and company articles) into high-fidelity knowledge graphs.
 
 ### EXTRACTION RULES
 1. **CONCEPTS (5-15)**: Focus on technical terms, theories, or novel entities. Use snake_case or lowercase.
@@ -199,8 +199,8 @@ high-fidelity knowledge graphs.
 3. **FINDINGS (2-8)**: Each finding must include a 'claim' and the 'evidence_type'. Prefer
    findings that include statistical results or specific outcomes.
 4. **DETAILS**:
-   - contributions: what the paper adds.
-   - stands_for: the central thesis, position, or model the paper represents.
+   - contributions: what the document adds or explains.
+   - stands_for: the central thesis, position, or model the document represents.
    - builds_on: prior work, assumptions, methods, datasets, theories, or baselines it explicitly builds on.
    - does_not_support: claims, methods, generalisations, or interpretations the paper explicitly
      rejects, weakens, cautions against, or fails to establish.
@@ -226,13 +226,13 @@ Content:
 
 ### TASK
 Analyze the text above and populate the following JSON schema. Ensure the 'summary' is a
-comprehensive 15-20 sentence narrative of the paper's lifecycle, including motivation, method,
-evidence, contributions, boundaries, and implications.
+comprehensive 15-20 sentence narrative of the document's motivation, approach, evidence,
+contributions, boundaries, and implications. Do not invent authors, dates, metrics, or results.
 
 {{
     "internal_analysis": "Briefly list the 3 most important keywords from the paper here before "
     "filling the rest",
-    "title": "Full academic title",
+    "title": "Document title",
     "authors": [],
     "year": null,
     "domain": "",

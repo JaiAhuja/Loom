@@ -1,8 +1,8 @@
 # Ingestion service
 
 The ingestion service coordinates the end-to-end document pipeline. It turns
-uploaded PDFs into stable document identities, searchable chunks, optional
-paper profiles, and optional knowledge-graph records.
+uploaded PDFs and public HTML articles into stable document identities,
+searchable chunks, optional document profiles, and optional knowledge-graph records.
 
 ## Pipeline
 
@@ -14,10 +14,18 @@ uploaded PDF
     └──► deterministic status ──► FileResult and IngestionResult
 ```
 
+Public company/engineering blogs can be ingested through
+`IngestionService.ingest_web_urls(...)`. The fetcher accepts public HTTP(S)
+HTML pages only, strips navigation/scripts, and does not execute JavaScript.
+For JavaScript-rendered pages, save the article as a PDF and use the normal
+upload flow.
+
 ## Public API
 
 - `IngestionService.ingest_files(...)` — processes one or more uploads and
   reports successes, skips, and failures.
+- `IngestionService.ingest_web_urls(...)` — fetches and indexes one or more
+  public article URLs with the same RAG/KG pipeline.
 - `build_identity(...)` and `save_upload(...)` — create stable filename-based
   document IDs and MD5-based storage paths.
 - `IngestionResult` and `FileResult` — structured pipeline outcomes.

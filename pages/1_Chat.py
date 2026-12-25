@@ -350,6 +350,41 @@ with st.sidebar:
             _get_compiled_graph.clear()  # Rebuild the cached graph so its retriever sees newly indexed data.
             st.rerun()
 
+        st.caption("Or add a public engineering/blog article (for example Netflix, Spotify, or Uber).")
+        web_urls = st.text_area(
+            "Article URLs",
+            placeholder="https://netflixtechblog.com/...\nhttps://engineering.uber.com/...",
+            help=(
+                "One public HTML article URL per line. JavaScript-only pages may need to "
+                "be saved and uploaded as a PDF."
+            ),
+            label_visibility="collapsed",
+        )
+        if web_urls and st.button("🌐 Fetch & Index Articles", use_container_width=True):
+            urls = [url.strip() for url in web_urls.splitlines() if url.strip()]
+            progress = st.progress(0, text="Initializing web ingestion...")
+
+            def _on_web_progress(current: int, total: int, message: str):
+                progress.progress(current / total if total else 1.0, text=message)
+
+            svc = IngestionService(
+                processor=get_document_processor(),
+                store=store,
+                neo4j_conn=get_neo4j_connection() if neo4j_connected else None,
+            )
+            ing_result = svc.ingest_web_urls(
+                urls, collection_name=collection_name or "default", model=model, on_progress=_on_web_progress
+            )
+            for fr in ing_result.file_results:
+                if fr.skipped:
+                    st.info(f"⏭️ Already indexed: **{fr.paper_title}** ({fr.content_chunks} chunks)")
+                elif fr.success:
+                    st.success(f"✅ Indexed article: **{fr.paper_title}** → {fr.content_chunks} chunks")
+                else:
+                    st.error(f"❌ Could not index {fr.file_name}: {fr.error}")
+            _get_compiled_graph.clear()
+            st.rerun()
+
         if existing_collections and collection_name in existing_collections:
             _del_collection_confirm_area = st.container()
 
