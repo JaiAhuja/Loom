@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import html
+import http.client
 import ipaddress
 import re
 import socket
+import ssl
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 
 
 class WebArticleError(ValueError):
@@ -60,19 +61,64 @@ class _ArticleParser(HTMLParser):
             self.parts.append(data)
 
 
-def _validate_public_url(url: str) -> str:
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS connection that dials a validated IP but verifies the URL host."""
+
+    def __init__(self, ip_address: str, server_hostname: str, port: int, timeout: float):
+        super().__init__(ip_address, port=port, timeout=timeout, context=ssl.create_default_context())
+        self._server_hostname = server_hostname
+
+    def connect(self):
+        self.sock = self._create_connection((self.host, self.port), self.timeout, self.source_address)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._server_hostname)
+
+
+def _validate_public_url(url: str) -> tuple[str, str]:
+    """Validate a URL and resolve it to one globally routable IP address."""
     parsed = urlparse((url or "").strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise WebArticleError("Enter a complete public http(s) URL.")
     try:
         addresses = socket.getaddrinfo(parsed.hostname, None)
-        for address in addresses:
-            ip = ipaddress.ip_address(address[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                raise WebArticleError("Local or private network URLs are not allowed.")
+        ip_addresses = {address[4][0] for address in addresses}
+        if not ip_addresses or any(not ipaddress.ip_address(ip).is_global for ip in ip_addresses):
+            raise WebArticleError("Only globally routable URLs are allowed.")
     except socket.gaierror as exc:
         raise WebArticleError(f"Could not resolve {parsed.hostname}.") from exc
-    return parsed.geturl()
+    return parsed.geturl(), sorted(ip_addresses)[0]
+
+
+def _fetch_pinned(url: str, ip_address: str, max_bytes: int, timeout: float = 15):
+    """Fetch without redirects, using a direct connection to *ip_address*.
+
+    The Host header and TLS SNI retain the original hostname, so virtual-hosted
+    sites work while DNS cannot be rebound between validation and connection.
+    """
+    parsed = urlparse(url)
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    host_header = parsed.hostname or ""
+    if parsed.port and parsed.port not in {80, 443}:
+        host_header = f"{host_header}:{parsed.port}"
+    target = parsed.path or "/"
+    if parsed.query:
+        target = f"{target}?{parsed.query}"
+    connection = (
+        _PinnedHTTPSConnection(ip_address, parsed.hostname or "", port, timeout)
+        if parsed.scheme == "https"
+        else http.client.HTTPConnection(ip_address, port=port, timeout=timeout)
+    )
+    try:
+        connection.request(
+            "GET",
+            target,
+            headers={"Host": host_header, "User-Agent": "Loom research reader/1.0"},
+        )
+        response = connection.getresponse()
+        if 300 <= response.status < 400:
+            raise WebArticleError("Redirects are not allowed for web article ingestion.")
+        return response.status, response.headers, response.read(max_bytes + 1)
+    finally:
+        connection.close()
 
 
 def fetch_web_article(url: str, max_bytes: int = 5_000_000) -> WebArticle:
@@ -81,17 +127,17 @@ def fetch_web_article(url: str, max_bytes: int = 5_000_000) -> WebArticle:
     This intentionally does not execute JavaScript. Pages rendered entirely in
     the browser should be saved as HTML/PDF and uploaded instead.
     """
-    url = _validate_public_url(url)
-    request = Request(url, headers={"User-Agent": "Loom research reader/1.0"})
+    url, ip_address = _validate_public_url(url)
     try:
-        with urlopen(request, timeout=15) as response:
-            content_type = response.headers.get_content_type()
-            if content_type not in {"text/html", "application/xhtml+xml"}:
-                raise WebArticleError("The URL must serve an HTML article page.")
-            raw = response.read(max_bytes + 1)
-            if len(raw) > max_bytes:
-                raise WebArticleError("The page is too large to ingest (limit: 5 MB).")
-            charset = response.headers.get_content_charset() or "utf-8"
+        status, headers, raw = _fetch_pinned(url, ip_address, max_bytes)
+        if not 200 <= status < 300:
+            raise WebArticleError(f"The article returned HTTP {status}.")
+        content_type = headers.get_content_type()
+        if content_type not in {"text/html", "application/xhtml+xml"}:
+            raise WebArticleError("The URL must serve an HTML article page.")
+        if len(raw) > max_bytes:
+            raise WebArticleError("The page is too large to ingest (limit: 5 MB).")
+        charset = headers.get_content_charset() or "utf-8"
     except WebArticleError:
         raise
     except Exception as exc:
