@@ -48,10 +48,11 @@ _FINDING_LINKS_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            """You are a scientific knowledge graph assistant specialising in cross-paper
+            """You are a technical knowledge graph assistant specialising in cross-document
 relationship detection.
 
-Your task is to compare two sets of research findings and identify semantic relationships between them.
+Your task is to compare findings from papers, engineering blogs, and technical
+articles and identify semantic relationships between them.
 
 RELATIONSHIP TYPES:
 - SUPPORTS: The new finding confirms or reinforces the existing finding.
@@ -72,7 +73,7 @@ OUTPUT INSTRUCTIONS:
             """NEW FINDINGS (just added to the graph):
 {new_findings_json}
 
-EXISTING FINDINGS (from other papers already in the graph):
+EXISTING FINDINGS (from other documents already in the graph):
 {existing_findings_json}
 
 Identify all pairs where a new finding SUPPORTS, CONTRADICTS, or EXTENDS an existing finding.""",
@@ -85,7 +86,7 @@ _CONCEPT_LINKS_PROMPT = ChatPromptTemplate.from_messages(
     [
         (
             "system",
-            """You are a scientific knowledge graph assistant specialising in concept relationship detection.
+            """You are a technical knowledge graph assistant specialising in concept relationship detection.
 
 Your task is to compare two sets of research concepts and identify semantic relationships between them.
 
@@ -98,7 +99,7 @@ RELATIONSHIP TYPES:
   technique (e.g., "multi-head attention" EXTENDS "self-attention").
 
 GUIDANCE:
-- Only suggest relationships where the concepts are semantically related in the academic domain.
+- Only suggest relationships where the concepts are semantically related in their technical domain.
 - Avoid spurious links between unrelated concepts.
 - Use domain context (the "domain" field) to disambiguate.
 
@@ -116,11 +117,11 @@ OUTPUT INSTRUCTIONS:
             """NEW CONCEPTS (just added to the graph):
 {new_concepts_json}
 
-EXISTING CONCEPTS (from other papers already in the graph, same domain):
+EXISTING CONCEPTS (from other documents already in the graph, same domain):
 {existing_concepts_json}
 
 Identify all pairs where a new concept is RELATED_TO, SUBTOPIC_OF, or EXTENDS an existing concept.
-Focus on scientifically meaningful relationships.""",
+Focus on technically meaningful relationships.""",
         ),
     ]
 )

@@ -138,8 +138,11 @@ def select_key_sections(text: str, budget: int = 75000) -> str:
 
 
 def _safe_file_name(file_name: str) -> str:
-    """Keep prompt context to a basename-sized filename."""
-    name = os.path.basename(str(file_name or "").replace("\\", "/")).replace("\x00", "")
+    """Keep a safe, bounded source name or URL for prompt context."""
+    raw = str(file_name or "").replace("\\", "/").replace("\x00", "")
+    if raw.startswith(("http://", "https://")):
+        return raw[:_MAX_FILE_NAME_LEN]
+    name = os.path.basename(raw)
     return (name or "document")[:_MAX_FILE_NAME_LEN]
 
 
@@ -149,10 +152,11 @@ def _response_text(response: Any) -> str:
     return "" if content is None else content if isinstance(content, str) else str(content)
 
 
-def _prompt_inputs(markdown_text: str, file_name: str, budget: int) -> dict:
+def _prompt_inputs(markdown_text: str, source_name: str, source_kind: str, budget: int) -> dict:
     return {
         "text": select_key_sections(markdown_text or "", budget=budget),
-        "file_name": _safe_file_name(file_name),
+        "source_name": _safe_file_name(source_name),
+        "source_kind": source_kind or "document",
         "domains": domains_as_string(),
     }
 
@@ -202,7 +206,7 @@ You are a Senior Research Analyst. Your goal is to deconstruct technical documen
    - contributions: what the document adds or explains.
    - stands_for: the central thesis, position, or model the document represents.
    - builds_on: prior work, assumptions, methods, datasets, theories, or baselines it explicitly builds on.
-   - does_not_support: claims, methods, generalisations, or interpretations the paper explicitly
+   - does_not_support: claims, methods, generalisations, or interpretations the document explicitly
      rejects, weakens, cautions against, or fails to establish.
    - limitations: boundaries, threats to validity, missing evidence, or open questions.
    Each detail must be a concise sentence with optional evidence text.
@@ -218,7 +222,8 @@ You are a Senior Research Analyst. Your goal is to deconstruct technical documen
         (
             "human",
             """### INPUT DATA
-File: {file_name}
+Source type: {source_kind}
+Source: {source_name}
 Content:
 ---
 {text}
@@ -227,10 +232,12 @@ Content:
 ### TASK
 Analyze the text above and populate the following JSON schema. Ensure the 'summary' is a
 comprehensive 15-20 sentence narrative of the document's motivation, approach, evidence,
-contributions, boundaries, and implications. Do not invent authors, dates, metrics, or results.
+contributions, boundaries, and implications. For blogs, treat implementation details, operational
+experience, and measured outcomes as evidence; do not force an academic-study structure. Do not
+invent authors, dates, metrics, citations, or results.
 
 {{
-    "internal_analysis": "Briefly list the 3 most important keywords from the paper here before "
+    "internal_analysis": "Briefly list the 3 most important keywords from the document here before "
     "filling the rest",
     "title": "Document title",
     "authors": [],
@@ -271,16 +278,18 @@ contributions, boundaries, and implications. Do not invent authors, dates, metri
 def extract_paper_profile(
     llm: Any,
     markdown_text: str,
-    file_name: str,
+    source_name: str,
     budget: int = 75000,
+    source_kind: str = "document",
 ) -> Optional[PaperProfile]:
     """Run the single extraction call and return a validated profile.
 
     Args:
         llm: A chat LLM exposing ``invoke([...messages])``.
-        markdown_text: Paper content in Markdown.
-        file_name: Source filename for context.
-        budget: Max characters of paper text to send to the LLM.
+        markdown_text: Source content in Markdown.
+        source_name: Filename or URL used for context.
+        source_kind: Human-readable source category, e.g. ``"academic paper"``.
+        budget: Max characters of source text to send to the LLM.
 
     Returns:
         A :class:`PaperProfile` (possibly with empty fields) or ``None``
@@ -288,7 +297,9 @@ def extract_paper_profile(
     """
     chain = _PROMPT_TEMPLATE | llm
     try:
-        return _profile_from_response(chain.invoke(_prompt_inputs(markdown_text, file_name, budget)))
+        return _profile_from_response(
+            chain.invoke(_prompt_inputs(markdown_text, source_name, source_kind, budget))
+        )
     except Exception as exc:
         logger.warning("Paper profile extraction failed: %s", exc, exc_info=True)
         return None
@@ -297,8 +308,9 @@ def extract_paper_profile(
 async def aextract_paper_profile(
     llm: Any,
     markdown_text: str,
-    file_name: str,
+    source_name: str,
     budget: int = 75000,
+    source_kind: str = "document",
 ) -> Optional[PaperProfile]:
     """Async version of extract_paper_profile.
 
@@ -306,7 +318,9 @@ async def aextract_paper_profile(
     """
     chain = _PROMPT_TEMPLATE | llm
     try:
-        return _profile_from_response(await chain.ainvoke(_prompt_inputs(markdown_text, file_name, budget)))
+        return _profile_from_response(
+            await chain.ainvoke(_prompt_inputs(markdown_text, source_name, source_kind, budget))
+        )
     except Exception as exc:
         logger.warning("Async paper profile extraction failed: %s", exc, exc_info=True)
         return None
