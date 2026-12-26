@@ -203,7 +203,7 @@ class DocumentProcessor:
         if model:
             _step(f"Extracting paper profile with LLM ({model})...")
             llm = get_llm(model=model, temperature=0.1, require_json=True)
-            profile = extract_paper_profile(llm, markdown_text, file_name)
+            profile = extract_paper_profile(llm, markdown_text, file_name, source_kind="PDF document")
             title_preview = profile.title if profile else "n/a"
             print(
                 f"  [processor] Profile extracted — title: '{title_preview}'",
@@ -290,7 +290,10 @@ class DocumentProcessor:
             if on_step:
                 on_step(f"Extracting document profile with LLM ({model})...")
             profile = extract_paper_profile(
-                get_llm(model=model, temperature=0.1, require_json=True), markdown_text, article.url
+                get_llm(model=model, temperature=0.1, require_json=True),
+                markdown_text,
+                article.url,
+                source_kind=f"engineering or company blog article from {article.publisher}",
             )
         title = (profile.title if profile and profile.title.strip() else article.title) or article.publisher
         domain = profile.domain if profile else "Other"

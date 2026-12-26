@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 def _format_doc_result(doc: Document, index: int) -> str:
     """Format a retrieved document with null-safe metadata access."""
     metadata = doc.metadata if isinstance(getattr(doc, "metadata", None), dict) else {}
-    paper = metadata.get("paper") or metadata.get("source") or "Unknown"
+    title = metadata.get("paper") or metadata.get("source") or "Unknown"
     domain = metadata.get("domain") or ""
     chunk_id = metadata.get("paper_chunk") or "?"
     chunk_type = metadata.get("chunk_type") or "content"
@@ -23,13 +23,15 @@ def _format_doc_result(doc: Document, index: int) -> str:
         provenance.append(f"pp. {metadata['page_numbers']}")
     if metadata.get("section"):
         provenance.append(f"§ {metadata['section']}")
+    if metadata.get("source_type") == "web_article" and metadata.get("source"):
+        provenance.append(f"source: {metadata['source']}")
     provenance_badge = f" | {' · '.join(provenance)}" if provenance else ""
     content = getattr(doc, "page_content", "") or ""
 
     type_badge = " [SUMMARY]" if chunk_type == "summary" else ""
     domain_badge = f" | {domain}" if domain else ""
     return (
-        f"**Document {index}** (Paper: {paper}{domain_badge}, Chunk: {chunk_id}"
+        f"**Document {index}** (Source: {title}{domain_badge}, Chunk: {chunk_id}"
         f"{type_badge}{provenance_badge}):\n\n{content}"
     )
 
@@ -164,9 +166,9 @@ def create_rag_tool(
         coroutine=_aquery_documents,
         name="query_documents",
         description=(
-            "Search through uploaded PDF documents for relevant information. "
-            "Use this tool to find specific content from the user's uploaded "
-            "study materials, papers, or textbooks. Returns the most relevant "
-            "excerpts along with source document information."
+            "Search indexed documents and public web articles for relevant information. "
+            "Use this tool to find specific content from uploaded PDFs, papers, "
+            "textbooks, or engineering and company blogs. Returns the most relevant "
+            "excerpts with source information."
         ),
     )
